@@ -10,7 +10,7 @@ import kotlinx.coroutines.flow.asStateFlow
  * Launcher static-shortcut contract and pending navigation bus matching `res/xml/shortcuts.xml`.
  */
 object ShortcutIntents {
-    const val ACTION_SHORTCUT = "com.azurpilot.ghio.action.SHORTCUT"
+    const val ACTION_SHORTCUT = "com.azurpilot.dsbe.action.SHORTCUT"
     const val EXTRA_ID = "com.azurpilot.ghio.extra.SHORTCUT_ID"
     const val ID_TOGGLE_RUNNER = "toggle_runner"
     const val ID_SCREEN = "screen"

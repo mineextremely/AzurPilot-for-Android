@@ -28,7 +28,7 @@ private val SHIPPED_ABIS = listOf("arm64-v8a", "x86_64")
  *
  * The package every build sits under; a profile only appends to it, it never replaces it.
  */
-private const val BASE_APPLICATION_ID = "com.azurpilot.ghio"
+private const val BASE_APPLICATION_ID = "com.azurpilot.dsbe"
 
 /**
  * profile 的 app.id 会成为包名段，因此必须满足包名规则而不能是任意文本
@@ -99,13 +99,17 @@ class AndroidApplicationConventionPlugin : Plugin<Project> {
             android.defaultConfig {
                 applicationId = azurPilotApplicationId()
                 targetSdk = TARGET_SDK
-                versionCode = gitVersionCode()
-                versionName = gitVersionName()
+                val dsbe = java.util.Properties().apply {
+                    rootProject.file("dsbe.properties").inputStream().use { load(it) }
+                }
+                val revision = dsbe.getProperty("revision").toInt().also { require(it > 0) }
+                versionCode = revision
+                versionName = dsbe.getProperty("base") + "+ds." + revision
                 println("Build version: applicationId=$applicationId, versionCode=$versionCode, versionName=$versionName")
 
                 // 用 manifestPlaceholders 而非 resValue：无 profile 时值仍是资源引用，
                 // 仓内默认的标签与图标无需改动即可继续生效
-                manifestPlaceholders["appLabel"] = profile.appLabel ?: "@string/app_name"
+                manifestPlaceholders["appLabel"] = profile.appLabel ?: "AzurPilot DSBE"
                 manifestPlaceholders["appIcon"] =
                     if (icon != null) "@mipmap/$PROFILE_ICON_NAME" else "@mipmap/ic_launcher"
                 manifestPlaceholders["appRoundIcon"] =

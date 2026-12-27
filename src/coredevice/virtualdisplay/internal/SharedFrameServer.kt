@@ -35,7 +35,7 @@ import kotlin.concurrent.thread
  */
 object SharedFrameServer {
     /** 抽象地址，无文件路径，不受 PRoot 路径重写影响。 / Abstract address, independent of PRoot paths. */
-    const val SOCKET_NAME = "com.azurpilot.ghio.frames.v1"
+    const val SOCKET_NAME = "com.azurpilot.dsbe.frames.v1"
 
     private const val MAX_CLIENTS = 8
     private const val MAX_BYTES = 32 * 1024 * 1024

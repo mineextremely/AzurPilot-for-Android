@@ -105,31 +105,44 @@ class UpdateManager(
         return resolveDownload(resource, config, mirrorChyan) { readCatalog(config, abi) }
     }
 
-    /** 通过 Mirror酱查询版本并保存判断结果；不装任何东西。 */
+    private suspend fun dsbeRelease(abi: String): DsbeRelease? = withContext(Dispatchers.IO) {
+        if (abi != "arm64-v8a") return@withContext null
+        val request = Request.Builder().url(DsbeRelease.INDEX).cacheControl(CacheControl.FORCE_NETWORK).build()
+        indexClient.newCall(request).execute().use { response ->
+            if (response.code == 404) return@withContext null // No DSBE release yet.
+            check(response.isSuccessful) { "DSBE: HTTP ${response.code}" }
+            DsbeRelease.parse(response.body.string(), abi)
+        }
+    }
+
     private suspend fun checkInner() {
         val abi = preferredAbi()
-        // 更新发现固定使用 Mirror酱，与下载镜像和 CDK 无关。
-        val latestRuntime = mirrorChyan.latestArtifact(MirrorChyanResource.runtime(abi))
-        val latestApp = mirrorChyan.latestArtifact(MirrorChyanResource.updateApk(abi))
         val installedRuntime = withContext(Dispatchers.IO) { runtime.installer.installedVersion() }
-        val installedAppVersion = withContext(Dispatchers.IO) {
-            context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
-        }
+        val installedCode = context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode
+        // Independently report partial results when either provider is unreachable.
+        var problem: Exception? = null
+        val latestApp = try { dsbeRelease(abi) }
+        catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) { problem = e; null }
+        val latestRuntime = try { mirrorChyan.latestArtifact(MirrorChyanResource.runtime(abi)) }
+        catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) { problem = problem ?: e; null }
         _state.value = _state.value.copy(
-            runtime = latestRuntime.takeIf {
-                !runtime.installer.installed || runtimeUpdateNeeded(installedRuntime, latestRuntime.version)
+            runtime = latestRuntime?.takeIf {
+                !runtime.installer.installed || runtimeUpdateNeeded(installedRuntime, it.version)
             },
-            app = latestApp.takeIf { appVersionNewer(it.version, installedAppVersion) },
-            latestAppVersion = latestApp.version,
+            app = latestApp?.takeIf { it.code > installedCode }?.apk,
+            latestAppVersion = latestApp?.apk?.version,
             runtimeCheck = RuntimeUpdateCheck(
-                checked = true,
-                latestVersion = latestRuntime.version,
+                checked = latestRuntime != null,
+                latestVersion = latestRuntime?.version,
                 installedVersion = installedRuntime,
             ),
             needsInstallPermission = !canInstallPackages(),
         )
         val availableApp = _state.value.app
         if (availableApp != null) announce(availableApp.version) else notifier.cancel()
+        problem?.let { throw it }
     }
 
     suspend fun check() = transaction { checkInner() }
@@ -181,7 +194,8 @@ class UpdateManager(
             error("请先授予「安装未知应用」权限后重试")
         }
         val abi = preferredAbi()
-        val target = downloadTarget(MirrorChyanResource.updateApk(abi), abi)
+        val release = requireNotNull(dsbeRelease(abi)) { "暂无 DSBE 安装包" }
+        val target = release.apk
         notifier.cancel()
         val archive = download(target) ?: return@transaction
         _state.value = _state.value.copy(phase = UpdateState.PHASE_INSTALLING)
@@ -189,6 +203,7 @@ class UpdateManager(
             val packageInfo = requireNotNull(
                 context.packageManager.getPackageArchiveInfo(archive.absolutePath, 0),
             ) { "更新文件不是有效 APK" }
+            require(packageInfo.longVersionCode == release.code && packageInfo.versionName == target.version)
             require(packageInfo.packageName == context.packageName) { "更新包名不一致" }
             val installed = context.packageManager.getPackageInfo(context.packageName, 0)
             require(packageInfo.longVersionCode > installed.longVersionCode) { "更新版本没有提高" }

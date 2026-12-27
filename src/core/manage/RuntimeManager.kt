@@ -461,7 +461,7 @@ class RuntimeManager(
     }
 
     private companion object {
-        const val CONTAINER_NAME = "azurpilot"
+        const val CONTAINER_NAME = "azurpilot-dsbe"
         const val CONTAINER_INIT = "/opt/azurpilot/android-container-init.sh"
 
 

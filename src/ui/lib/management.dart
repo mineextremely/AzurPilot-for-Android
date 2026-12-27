@@ -2355,7 +2355,7 @@ class _AboutSubPage extends StatelessWidget {
             items: [
               fl.ListItem(
                 title: Text(AppLocalizations.of(context).versionLabel),
-                trailing: Text('${updates['currentApp'] ?? '1.3.300'}'),
+                trailing: Text('${updates['currentApp'] ?? '—'}'),
               ),
               fl.ListItem(
                 title: Text(AppLocalizations.of(context).licenseAgreement),

@@ -15,7 +15,7 @@ import threading
 import time
 
 TARGET_MODULE = 'module.device.method.azurpilot_android'
-SOCKET_NAME = 'com.azurpilot.ghio.frames.v1'
+SOCKET_NAME = 'com.azurpilot.dsbe.frames.v1'
 MAX_BYTES = 32 * 1024 * 1024
 MAX_LINE = 4096
 RETRY_SECONDS = 30

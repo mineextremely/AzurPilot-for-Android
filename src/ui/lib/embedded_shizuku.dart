@@ -25,7 +25,7 @@ class EmbeddedShizukuPage extends StatefulWidget {
 
 class _EmbeddedShizukuPageState extends State<EmbeddedShizukuPage> {
   static const _defaultPcAdbCommand =
-      'adb shell sh /storage/emulated/0/Android/data/com.azurpilot.ghio/files/start.sh';
+      'adb shell sh /storage/emulated/0/Android/data/com.azurpilot.dsbe/files/start.sh';
 
   String _pcAdbCommand = _defaultPcAdbCommand;
   bool _busy = false;

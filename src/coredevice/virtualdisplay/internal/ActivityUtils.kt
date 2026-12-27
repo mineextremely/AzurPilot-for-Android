@@ -120,7 +120,7 @@ object ActivityUtils {
         }
         if (!hasTaskFocus()) {
             // MuMu 的私有显示屏不接管全局焦点，先把明确选中的游戏接回宿主屏再结束。
-            val hostDisplay = snapshotRunningTasks()?.firstOrNull { it.basePackage == "com.azurpilot.ghio" }?.displayId
+            val hostDisplay = snapshotRunningTasks()?.firstOrNull { it.basePackage == com.azurpilot.ghio.BuildConfig.APPLICATION_ID }?.displayId
                 ?: Display.DEFAULT_DISPLAY
             check(moveTaskById(task.taskId, hostDisplay)) { "无法切换游戏窗口，请重试" }
             val until = SystemClock.uptimeMillis() + 1_000L
@@ -336,10 +336,10 @@ object ActivityUtils {
 
     /** 返回既有宿主界面，保留 Flutter 页面与纹理状态。 / Returns to the existing host while preserving its Flutter page and texture. */
     fun returnToHost(): Boolean {
-        val host = snapshotRunningTasks()?.firstOrNull { it.basePackage == "com.azurpilot.ghio" }
+        val host = snapshotRunningTasks()?.firstOrNull { it.basePackage == com.azurpilot.ghio.BuildConfig.APPLICATION_ID }
             ?: return false
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-            .setComponent(ComponentName("com.azurpilot.ghio", "com.azurpilot.ghio.MainActivity"))
+            .setComponent(ComponentName(com.azurpilot.ghio.BuildConfig.APPLICATION_ID, "com.azurpilot.ghio.MainActivity"))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         return startActivity(intent, host.displayId).also {
             Ln.i("Returned host after channel login: success=$it")
