@@ -13,6 +13,7 @@ import 'fl_ui/fl_ui.dart' as fl;
 import 'host.dart';
 import 'l10n.dart';
 import 'press_buttons.dart';
+import 'runtime_backend.dart';
 import 'runtime_install.dart';
 import 'update_dialog.dart';
 import 'widgets.dart';
@@ -85,6 +86,7 @@ class _ManagementState extends State<Management> {
       updates is Map ? updates['phase'] : null,
       updates is Map && updates['busy'] == true,
       state['runtime'],
+      state['runtimeBackend'],
       state['mirrorId'],
       state['mirrorChyanEnabled'],
       state['localeTag'],
@@ -181,6 +183,13 @@ class _ManagementState extends State<Management> {
                     host: host,
                     autoStart: false,
                   ),
+                ),
+              if (host.local)
+                fl.ListItem.open(
+                  leading: const Icon(Icons.layers_outlined, size: 20),
+                  title: Text(l10n.runtimeBackendLabel),
+                  subtitle: Text(backendLabel(l10n, host.state['runtimeBackend'])),
+                  builder: (_) => RuntimeBackendPage(host: host),
                 ),
               fl.ListItem<String>.options(
                 leading: const Icon(Icons.translate_rounded, size: 20),

@@ -4,6 +4,8 @@ import android.content.Context
 import android.os.Build
 import com.azurpilot.ghio.constant.AppPaths
 import com.azurpilot.ghio.core.runtime.ContainerDns
+import com.azurpilot.ghio.core.runtime.DroidspacesBind
+import com.azurpilot.ghio.core.runtime.DroidspacesLaunch
 import com.azurpilot.ghio.core.runtime.LaunchSpec
 import com.azurpilot.ghio.core.runtime.RuntimePort
 import com.azurpilot.ghio.core.runtime.RuntimeState
@@ -204,6 +206,10 @@ class RuntimeManager(
         syncOverlays()
         ensureDeployYaml()
         seedInstanceIfNeeded(root)
+        // 宿主模型库可能因数据恢复或旧安装而缺失：每次启动前按 Runtime 归档补齐，避免 OCR 推理返回 400。
+        // The host model store can be missing after data restore or an older install: top it up from the
+        // runtime archive before every start, otherwise OCR inference responds with HTTP 400.
+        runCatching { storeOcrModels() }.onFailure { Timber.w(it, "store OCR models before start failed") }
         val config = preferences.state.value
         val mirrorPrefix = ReleaseUrls.mirrorPrefix(config.mirrorId, config.customMirror)
         containerDns.provision(root, mirrorPrefix)
@@ -286,27 +292,8 @@ class RuntimeManager(
 
     private fun seedInstanceIfNeeded(root: File) {
         val configDir = File(data, "config").apply { mkdirs() }
-        if (File(configDir, "ap.json").isFile) return
-        val template = File(root, "opt/azurpilot/config/template.json")
-        val seedScript = File(data, "overlays/seed_azurpilot.py")
-        val proot = File(context.applicationInfo.nativeLibraryDir, "libproot.so")
-        if (!template.isFile || !seedScript.isFile || !proot.isFile) return
-        runCatching {
-            val cmd = listOf(
-                proot.absolutePath, "--link2symlink", "-r", root.absolutePath,
-                "-w", "/opt/azurpilot", "-b", "/dev:/dev", "-b", "/proc:/proc", "-b", "/sys:/sys",
-                "-b", "${configDir.absolutePath}:/opt/azurpilot/config",
-                "-b", "${template.absolutePath}:/opt/azurpilot/config/template.json",
-                "-b", "${File(data, "overlays").absolutePath}:/opt/azurpilot/android_overlays",
-                ".venv/bin/python", "/opt/azurpilot/android_overlays/seed_azurpilot.py",
-            )
-            val proc = ProcessBuilder(cmd).directory(File(root, "opt/azurpilot")).redirectErrorStream(true).apply {
-                environment().remove("LD_PRELOAD")
-                environment().putAll(baseProotEnvironment(root))
-            }.start()
-            proc.outputStream.close()
-            proc.waitFor()
-        }.onFailure { Timber.w(it, "seed_azurpilot execution failed") }
+        runCatching { AndroidInstanceSeed.ensure(root, configDir) }
+            .onFailure { Timber.w(it, "seed_azurpilot execution failed") }
     }
 
     private fun effectiveTimeZone(root: File): String =
@@ -359,9 +346,103 @@ class RuntimeManager(
         val deployTemplate = DeployFiles.template(root, File(overlayDir, "deploy-azurpilot.yaml"))
         command += listOf("-b", "${deployTemplate.absolutePath}:/opt/azurpilot/config/${DeployFiles.TEMPLATE}")
         command += listOf(".venv/bin/python", "/opt/azurpilot/android_overlays/android_host.py")
+        val log = File(AppPaths.AP_LOG_DIR, "runtime.log")
         return LaunchSpec(command, File(root, "opt/azurpilot"), baseProotEnvironment(root) + serviceEnvironment,
-            URI("http://127.0.0.1:$webuiPort/healthz"), File(AppPaths.AP_LOG_DIR, "runtime.log"))
+            URI("http://127.0.0.1:$webuiPort/healthz"), log, droidspaces = containerLaunch(root, serviceEnvironment))
     }
+
+    /**
+     * Droidspaces 容器启动材料：复用同一份 tarball rootfs 和宿主数据目录，由 root 守护进程在命名空间内启动。
+     * 必须 --net=host：来宾要连宿主的 127.0.0.1:25548/22301/22302 以及抽象 Unix 套接字。
+     */
+    private fun containerLaunch(root: File, serviceEnvironment: Map<String, String>): DroidspacesLaunch {
+        ensureContainerInit(root)
+        val configDir = File(data, "config").apply { mkdirs() }
+        val overlayDir = File(data, "overlays").apply { mkdirs() }
+        val screenshotsDir = File(data, "screenshots").apply { mkdirs() }
+        val logDir = AppPaths.AP_LOG_DIR.apply { mkdirs() }
+        val template = File(root, "opt/azurpilot/config/template.json")
+        check(template.isFile) { "Runtime 缺少 AP 配置模板" }
+        val deployTemplate = DeployFiles.template(root, File(overlayDir, "deploy-azurpilot.yaml"))
+        // rootfs 里的模板会被 config 目录的绑定挂载遮住，先复制到宿主缓存供文件级绑定使用。
+        val staging = File(context.cacheDir, "droidspaces/binds").apply { mkdirs() }
+        val stagedTemplate = File(staging, "template.json")
+        val stagedDeployTemplate = File(staging, DeployFiles.TEMPLATE)
+        copyIfChanged(template, stagedTemplate)
+        copyIfChanged(deployTemplate, stagedDeployTemplate)
+        // 目标文件先在宿主 config 目录建好占位，Droidspaces 以 root 创建时就不会在应用目录留下 root 属主文件。
+        for (name in listOf("template.json", DeployFiles.TEMPLATE)) {
+            val placeholder = File(configDir, name)
+            if (!placeholder.exists()) placeholder.createNewFile()
+        }
+        val sharedMemory = File(context.cacheDir, "droidspaces/shm").apply { mkdirs() }
+        val binds = listOf(
+            DroidspacesBind(sharedMemory.absolutePath, "/dev/shm"),
+            DroidspacesBind(overlayDir.absolutePath, "/opt/azurpilot/android_overlays"),
+            DroidspacesBind(configDir.absolutePath, "/opt/azurpilot/config"),
+            DroidspacesBind(screenshotsDir.absolutePath, "/opt/azurpilot/screenshots"),
+            DroidspacesBind(logDir.absolutePath, "/opt/azurpilot/log"),
+            DroidspacesBind(stagedTemplate.absolutePath, "/opt/azurpilot/config/template.json"),
+            DroidspacesBind(stagedDeployTemplate.absolutePath, "/opt/azurpilot/config/${DeployFiles.TEMPLATE}"),
+        )
+        val environment = linkedMapOf(
+            "HOME" to "/root",
+            "PATH" to "/opt/azurpilot/.venv/bin:/usr/local/bin:/usr/bin:/bin",
+            "PYTHONPATH" to "/opt/azurpilot/android_overlays:/opt/azurpilot",
+            "LANG" to "C.UTF-8",
+            "TZ" to effectiveTimeZone(root),
+            "PYTHONUNBUFFERED" to "1",
+            "PYTHONDONTWRITEBYTECODE" to "1",
+            "AZURPILOT_ROOT" to "/opt/azurpilot",
+            "AZURPILOT_ANDROID" to "1",
+            "AZURPILOT_ANDROID_LAN" to if (lanAccess) "1" else "0",
+            "AZURPILOT_ANDROID_TOKEN" to AndroidControlAuth.get(context),
+            "AZURPILOT_PRIMARY_SOCKET" to com.azurpilot.ghio.coredevice.accessibility.PrimaryDisplayBridge.SOCKET_NAME,
+            "AZURPILOT_ANDROID_UID" to android.os.Process.myUid().toString(),
+            "AZURPILOT_ANDROID_GROUPS" to processGroups(),
+        ).apply { putAll(serviceEnvironment) }
+        return DroidspacesLaunch(
+            containerName = CONTAINER_NAME,
+            rootfs = root,
+            init = CONTAINER_INIT,
+            hostname = CONTAINER_NAME,
+            binds = binds,
+            environment = environment,
+            envFile = File(data, "droidspaces.env"),
+        )
+    }
+
+    /**
+     * 在 rootfs 内按需落盘容器 init：先以 root 启动，再切换到 Android 应用 UID 与原有补充组（含 inet），
+     * 这样绑定目录里新建文件的属主与宿主应用一致，网络套接字权限也保持和 PRoot 时相同。
+     */
+    private fun ensureContainerInit(root: File) {
+        val init = File(root, CONTAINER_INIT)
+        init.parentFile?.mkdirs()
+        if (!init.isFile || init.readText() != CONTAINER_INIT_SCRIPT) {
+            val temporary = File(init.parentFile, init.name + ".tmp")
+            temporary.writeText(CONTAINER_INIT_SCRIPT)
+            android.system.Os.rename(temporary.absolutePath, init.absolutePath)
+        }
+        if (!init.canExecute()) check(init.setExecutable(true, false)) { "无法设置容器 init 权限" }
+    }
+
+    private fun copyIfChanged(source: File, target: File) {
+        val bytes = source.readBytes()
+        if (target.isFile && target.readBytes().contentEquals(bytes)) return
+        val temporary = File(target.parentFile, target.name + ".tmp")
+        temporary.writeBytes(bytes)
+        android.system.Os.rename(temporary.absolutePath, target.absolutePath)
+    }
+
+    /** 应用进程的补充组（GID 列表），容器 init 降权时原样保留，否则 Android 内核会拒绝建网套接字。 */
+    private fun processGroups(): String = runCatching {
+        File("/proc/self/status").readLines()
+            .firstOrNull { it.startsWith("Groups:") }
+            ?.removePrefix("Groups:")?.trim()
+            ?.split(Regex("\\s+"))?.filter { it.isNotEmpty() }?.joinToString(",")
+            .orEmpty()
+    }.getOrDefault("")
 
     /**
      * x86 设备上是否装到了 ARM 版原生库。
@@ -380,6 +461,10 @@ class RuntimeManager(
     }
 
     private companion object {
+        const val CONTAINER_NAME = "azurpilot"
+        const val CONTAINER_INIT = "/opt/azurpilot/android-container-init.sh"
+
+
         /** 上游用哨兵值表达国内源，由 config_redirect() 解析为 CNB 或 GitCode。 / Upstream sentinel for domestic mirrors. */
         const val GIT_OVER_CDN_REPOSITORY = "git://git.pull/AzurPilot"
 

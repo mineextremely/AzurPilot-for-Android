@@ -800,6 +800,36 @@ abstract class AppLocalizations {
   /// **'正在重新安装…'**
   String get runtimeReinstalling;
 
+  /// No description provided for @runtimeBackendLabel.
+  ///
+  /// In zh, this message translates to:
+  /// **'运行时后端'**
+  String get runtimeBackendLabel;
+
+  /// No description provided for @runtimeBackendHint.
+  ///
+  /// In zh, this message translates to:
+  /// **'自动：同时满足 root 权限与 Droidspaces 必需依赖时启用容器，否则回退 PRoot'**
+  String get runtimeBackendHint;
+
+  /// No description provided for @runtimeBackendAuto.
+  ///
+  /// In zh, this message translates to:
+  /// **'自动（Droidspaces 优先）'**
+  String get runtimeBackendAuto;
+
+  /// No description provided for @runtimeBackendDroidspaces.
+  ///
+  /// In zh, this message translates to:
+  /// **'Droidspaces 容器'**
+  String get runtimeBackendDroidspaces;
+
+  /// No description provided for @runtimeBackendProot.
+  ///
+  /// In zh, this message translates to:
+  /// **'PRoot'**
+  String get runtimeBackendProot;
+
   /// No description provided for @startRuntime.
   ///
   /// In zh, this message translates to:

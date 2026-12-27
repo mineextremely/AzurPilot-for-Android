@@ -22,6 +22,8 @@ data class HostConfiguration(
     val theme: String = "system", val endpoint: String = "ws://127.0.0.1:25548/api/v1/ws",
     val targetName: String = "本机", val local: Boolean = true,
     internal val password: String? = null, val privilege: String = "SHIZUKU",
+    /** auto：Droidspaces 可用时优先；proot：强制 PRoot；droidspaces：强制容器。 */
+    val runtimeBackend: String = "auto",
     val targets: List<SavedTarget> = emptyList(),
     val releaseSource: ReleaseSource = ReleaseSource.GITHUB,
     val mirrorId: String = ReleaseUrls.DIRECT,
@@ -97,6 +99,7 @@ class HostPreferences(context: Context) {
             local = json["local"]?.jsonPrimitive?.boolean ?: true,
             password = json["password"]?.jsonPrimitive?.contentOrNull,
             privilege = json["privilege"]?.jsonPrimitive?.content ?: "SHIZUKU",
+            runtimeBackend = json["runtimeBackend"]?.jsonPrimitive?.contentOrNull?.takeIf { it in setOf("auto", "proot", "droidspaces") } ?: "auto",
             targets = (json["targets"] as? JsonArray)?.map { item -> item.jsonObject.let {
                 SavedTarget(it.getValue("id").jsonPrimitive.content, it.getValue("name").jsonPrimitive.content,
                     it.getValue("entry").jsonPrimitive.content, it["password"]?.jsonPrimitive?.contentOrNull)
@@ -152,6 +155,7 @@ class HostPreferences(context: Context) {
             put("name", configuration.targetName); put("local", configuration.local)
             configuration.password?.let { put("password", it) }; put("privilege", configuration.privilege)
             put("releaseSource", configuration.releaseSource.name)
+            put("runtimeBackend", configuration.runtimeBackend)
             put("mirrorId", configuration.mirrorId); put("customMirror", configuration.customMirror)
             put("mirrorChyanEnabled", configuration.mirrorChyanEnabled)
             if (configuration.mirrorChyanCdk.isNotEmpty()) put("mirrorChyanCdk", configuration.mirrorChyanCdk)

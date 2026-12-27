@@ -383,6 +383,22 @@ class AppLocalizationsEn extends AppLocalizations {
   String get runtimeReinstalling => 'Reinstalling…';
 
   @override
+  String get runtimeBackendLabel => 'Runtime backend';
+
+  @override
+  String get runtimeBackendHint =>
+      'Auto enables the Droidspaces container only when root access and all required Droidspaces dependencies are available; otherwise it falls back to PRoot';
+
+  @override
+  String get runtimeBackendAuto => 'Auto (Droidspaces first)';
+
+  @override
+  String get runtimeBackendDroidspaces => 'Droidspaces container';
+
+  @override
+  String get runtimeBackendProot => 'PRoot';
+
+  @override
   String get startRuntime => 'Start Runtime';
 
   @override

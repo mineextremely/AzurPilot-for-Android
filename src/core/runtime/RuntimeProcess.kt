@@ -21,6 +21,8 @@ sealed interface RuntimeState {
 class LaunchSpec(
     val command: List<String>, val directory: File, val environment: Map<String, String>,
     val health: URI, val log: File, val healthTimeoutMs: Long = 90_000,
+    /** 非空时 Droidspaces 后端可按容器方式启动；PRoot 路径忽略它。 / Container launch materials for the Droidspaces backend; PRoot ignores them. */
+    val droidspaces: DroidspacesLaunch? = null,
 ) {
     init { require(command.isNotEmpty()); require(health.scheme in setOf("http", "https")); require(healthTimeoutMs > 0) }
     override fun toString() = "LaunchSpec(health=${health.host}, commandCount=${command.size})"

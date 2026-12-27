@@ -371,6 +371,22 @@ class AppLocalizationsJa extends AppLocalizations {
   String get runtimeReinstalling => '再インストール中…';
 
   @override
+  String get runtimeBackendLabel => 'ランタイムバックエンド';
+
+  @override
+  String get runtimeBackendHint =>
+      '自動：root 権限と Droidspaces の必須依存がそろう場合にコンテナを有効化し、それ以外は PRoot にフォールバックします';
+
+  @override
+  String get runtimeBackendAuto => '自動（Droidspaces 優先）';
+
+  @override
+  String get runtimeBackendDroidspaces => 'Droidspaces コンテナ';
+
+  @override
+  String get runtimeBackendProot => 'PRoot';
+
+  @override
   String get startRuntime => 'Runtime 起動';
 
   @override

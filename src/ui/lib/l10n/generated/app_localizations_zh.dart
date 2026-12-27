@@ -367,6 +367,22 @@ class AppLocalizationsZh extends AppLocalizations {
   String get runtimeReinstalling => '正在重新安装…';
 
   @override
+  String get runtimeBackendLabel => '运行时后端';
+
+  @override
+  String get runtimeBackendHint =>
+      '自动：同时满足 root 权限与 Droidspaces 必需依赖时启用容器，否则回退 PRoot';
+
+  @override
+  String get runtimeBackendAuto => '自动（Droidspaces 优先）';
+
+  @override
+  String get runtimeBackendDroidspaces => 'Droidspaces 容器';
+
+  @override
+  String get runtimeBackendProot => 'PRoot';
+
+  @override
   String get startRuntime => '启动运行环境';
 
   @override
@@ -3188,6 +3204,22 @@ class AppLocalizationsZhHant extends AppLocalizationsZh {
 
   @override
   String get runtimeReinstalling => '正在重新安裝…';
+
+  @override
+  String get runtimeBackendLabel => '執行環境後端';
+
+  @override
+  String get runtimeBackendHint =>
+      '自動：同時滿足 root 權限與 Droidspaces 必要相依條件時啟用容器，否則回退 PRoot';
+
+  @override
+  String get runtimeBackendAuto => '自動（Droidspaces 優先）';
+
+  @override
+  String get runtimeBackendDroidspaces => 'Droidspaces 容器';
+
+  @override
+  String get runtimeBackendProot => 'PRoot';
 
   @override
   String get startRuntime => '啟動執行環境';

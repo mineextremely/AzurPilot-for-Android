@@ -7,6 +7,8 @@ import com.azurpilot.ghio.core.config.AzurPilotConfigImport
 import com.azurpilot.ghio.core.keepalive.KeepAliveManager
 import com.azurpilot.ghio.core.log.*
 import com.azurpilot.ghio.core.manage.*
+import com.azurpilot.ghio.core.runtime.AdaptiveRuntime
+import com.azurpilot.ghio.core.runtime.RuntimeBackend
 import com.azurpilot.ghio.core.runtime.RuntimePort
 import com.azurpilot.ghio.core.runtime.RuntimeState
 import com.azurpilot.ghio.coredevice.DeviceController
@@ -242,7 +244,7 @@ class Core(
         val tracksBusy = (method == "setReleaseSource" && args.keys.any { it in SOURCE_KEYS }) || method in setOf(
             "connectLocal", "connectSaved", "forgetTarget", "pairQr", "reconnect",
             "selectInstance", "refresh",
-            "installRuntime", "startRuntime", "stopRuntime", "rollbackRuntime",
+            "installRuntime", "startRuntime", "stopRuntime", "rollbackRuntime", "setRuntimeBackend",
             "startRunner", "stopRunner",
             "startDevice", "stopDevice",
             "updateRuntime", "updateApp", "hotUpdateApply",
@@ -747,6 +749,25 @@ class Core(
                 val old = preferences.state.value
                 preferences.save(old.copy(theme = string("value")))
             }
+            "checkRuntimeBackend" -> {
+                requireLocal()
+                return (runtime as AdaptiveRuntime).probe()
+            }
+            "setRuntimeBackend" -> {
+                val backend = RuntimeBackend.from(args["value"]?.jsonPrimitive?.contentOrNull).id
+                val old = preferences.state.value
+                preferences.save(old.copy(runtimeBackend = backend))
+                // 运行中切换后端时自动按新后端重启一次，手动回退 PRoot / 强制容器立即生效。
+                if (old.runtimeBackend != backend && old.local && runtime.state.value == RuntimeState.Ready) {
+                    operationMutex.withLock {
+                        communication.disconnect()
+                        manager.stop()
+                        withContext(Dispatchers.IO) { models.stop() }
+                        runtimeFailure = null
+                        startLocalRuntimeLocked()
+                    }
+                }
+            }
             "setUiPrefs" -> {
                 val old = preferences.state.value
                 val nextTheme = args["theme"]?.jsonPrimitive?.contentOrNull?.takeIf { it in setOf("system", "light", "dark") } ?: old.theme
@@ -1157,6 +1178,11 @@ class Core(
                 is ConnectionState.AuthenticationRequired -> "authenticationRequired"; is ConnectionState.Failed -> "failed"; else -> "disconnected"
             })
             put("runtime", when (runtime.state.value) { RuntimeState.Ready -> "running"; is RuntimeState.Starting -> "starting"; is RuntimeState.Failed -> "failed"; else -> "stopped" })
+            put("runtimeBackend", config.runtimeBackend)
+            if (runtime is AdaptiveRuntime) {
+                put("backendReport", runtime.report)
+                if (runtime.state.value == RuntimeState.Ready) put("activeBackend", runtime.currentBackend)
+            }
             put("installation", manager.installer.state.value.javaClass.simpleName)
             (manager.installer.state.value as? com.azurpilot.ghio.core.manage.InstallationState.Extracting)?.let {
                 put("extractionEntries", it.entries)

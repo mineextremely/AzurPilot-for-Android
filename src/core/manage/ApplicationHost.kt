@@ -8,6 +8,9 @@ import com.azurpilot.ghio.core.communication.CommunicationPort
 import com.azurpilot.ghio.core.communication.WebSocketClient
 import com.azurpilot.ghio.core.communication.PairingClient
 import com.azurpilot.ghio.remoteaccess.EasyTierPeer
+import com.azurpilot.ghio.core.runtime.AdaptiveRuntime
+import com.azurpilot.ghio.core.runtime.DroidspacesRuntime
+import com.azurpilot.ghio.core.runtime.RuntimeBackend
 import com.azurpilot.ghio.core.runtime.RuntimePort
 import com.azurpilot.ghio.core.runtime.RuntimeProcess
 import com.azurpilot.ghio.coredevice.DeviceController
@@ -57,7 +60,15 @@ class ApplicationHost : Application() {
                     val peer = EasyTierPeer(androidContext())
                     PairingClient(easyTierOnly = BuildConfig.EASYTIER_ONLY, openPeer = peer::connect)
                 }
-                single<RuntimePort> { RuntimeProcess(get()) }
+                single<RuntimePort> {
+                    val scope: CoroutineScope = get()
+                    val prefs: HostPreferences = get()
+                    AdaptiveRuntime(
+                        scope = scope,
+                        proot = RuntimeProcess(scope),
+                        container = DroidspacesRuntime(scope),
+                    ) { RuntimeBackend.from(prefs.state.value.runtimeBackend) }
+                }
                 single { HostPreferences(androidContext()) }
                 single { logWriter }
                 single { com.azurpilot.ghio.core.log.LogExportService(androidContext()) }
