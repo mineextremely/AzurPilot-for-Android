@@ -30,6 +30,7 @@ local.properties
 /src/ui/.android/
 /src/ui/.dart_tool/
 /src/ui/.ios/
+
 # 只提交 pubspec 声明的三个字体资产。
 /src/ui/assets/fonts/**
 !/src/ui/assets/fonts/**/
