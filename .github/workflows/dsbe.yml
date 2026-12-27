@@ -1,0 +1,93 @@
+name: DSBE Android
+on:
+  push:
+    branches: [dev]
+    paths-ignore: [".github/schedule-heartbeat.txt", "docs/**", "**/*.md"]
+  workflow_dispatch:
+    inputs:
+      publish:
+        type: boolean
+        description: Sign and publish a DSBE release from dev
+        default: false
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.repository == 'mineextremely/AzurPilot-for-Android'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Android and Flutter
+        run: |
+          git clone --depth 1 --branch 3.50.2 https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "FLUTTER_ROOT=$RUNNER_TEMP/flutter" >> "$GITHUB_ENV"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;37.0.0" "ndk;28.2.13676358" "cmake;3.22.1"
+          python3 tools/android/fetch_mnn_runtime.py
+          cd src/ui
+          "$RUNNER_TEMP/flutter/bin/flutter" pub get
+      - name: Test and assemble
+        working-directory: tools/build/android
+        env:
+          PUBLISH: ${{ inputs.publish }}
+        run: |
+          variant=Debug
+          if [[ "$PUBLISH" == true ]]; then variant=Release; fi
+          ./gradlew :app:testDebugUnitTest --tests '*DsbeReleaseTest' --tests '*DroidspacesRuntimeTest' ":app:assemble$variant" -Pazurpilot.abi=arm64-v8a -Pazurpilot.releaseAbi=arm64-v8a --console=plain
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dsbe-arm64
+          path: tools/build/android/app/build/outputs/apk/*/*.apk
+          if-no-files-found: error
+  publish:
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/dev'
+    needs: build
+    runs-on: ubuntu-latest
+    environment: dsbe-release
+    permissions:
+      contents: write
+    concurrency: dsbe-release
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dsbe-arm64
+      - name: Sign and verify release
+        env:
+          STORE: ${{ secrets.DSBE_KEYSTORE_BASE64 }}
+          PASS: ${{ secrets.DSBE_KEYSTORE_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$STORE" && test -n "$PASS" || exit 1
+          key="$RUNNER_TEMP/dsbe.p12"
+          trap 'rm -f "$key"' EXIT
+          printf %s "$STORE" | base64 --decode > "$key"
+          bt=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          apk=DSBE-arm64-v8a.apk
+          "$bt/apksigner" sign --ks "$key" --ks-key-alias dsbe --ks-pass env:PASS --key-pass env:PASS --out "$apk" release/*-unsigned.apk
+          "$bt/apksigner" verify --print-certs "$apk"
+          "$bt/aapt2" dump badging "$apk" > badging.txt
+          python3 - <<'PY'
+          import json, hashlib, pathlib, re
+          apk = pathlib.Path('DSBE-arm64-v8a.apk')
+          fields = dict(re.findall(r"(\w+)='([^']*)'", pathlib.Path('badging.txt').read_text().splitlines()[0]))
+          code = int(fields['versionCode'])
+          assert fields['name'] == 'com.azurpilot.dsbe' and fields['versionName'].endswith(f'+ds.{code}')
+          data = dict(package=fields['name'], version=fields['versionName'], code=code, abi='arm64-v8a',
+                      size=apk.stat().st_size, sha256=hashlib.sha256(apk.read_bytes()).hexdigest())
+          pathlib.Path('dsbe.json').write_text(json.dumps(data))
+          PY
+      - name: Publish immutable assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          code=$(jq -r .code dsbe.json)
+          version=$(jq -r .version dsbe.json)
+          gh release create "dsbe-$code" DSBE-arm64-v8a.apk dsbe.json --target "$GITHUB_SHA" --latest --title "AzurPilot DSBE $version" --generate-notes
